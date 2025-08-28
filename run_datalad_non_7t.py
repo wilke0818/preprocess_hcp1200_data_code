@@ -1,0 +1,76 @@
+import argparse
+from dotenv import load_dotenv
+import warnings
+import os
+import subprocess
+from multiprocessing import Pool
+
+def run_command(command):
+    result = subprocess.run(command, capture_output=True, text=True)
+    print(result.stdout) # Print the output
+    print(result.stderr) # Print the errors
+    print(result.returncode) # Print the exit code
+    return result
+
+tasks = {
+        'tfMRI_EMOTION': 'hp200_s2_level2_MSMAll',
+        'tfMRI_GAMBLING': 'hp200_s2_level2_MSMAll',
+        'tfMRI_LANGUAGE': 'hp200_s2_level2_MSMAll',
+        'tfMRI_MOTOR': 'hp200_s2_level2_MSMAll',
+        'tfMRI_RELATIONAL': 'hp200_s2_level2_MSMAll',
+        'tfMRI_SOCIAL': 'hp200_s2_level2_MSMAll',
+        'tfMRI_WM': 'hp200_s2_level2_MSMAll',
+        }
+
+def run_parallel_datalad(file_num):
+    load_dotenv()
+
+    base_dir = os.getenv("HCP_1200_BASE_DIR")
+    processing_dir = os.getenv("HCP_PROCESSING_DIR")
+
+    num_files_to_get = 1
+    with open(os.path.join(processing_dir,'hcp_non_7t_subjects.txt')) as f:
+        lines = f.readlines()
+        lines = [line.rstrip() for line in lines]
+    print(len(lines))
+    subject_ids = lines[num_files_to_get*file_num:num_files_to_get*(file_num+1)]
+    return_val=1
+    for subject_id in subject_ids:
+        print(subject_id)
+        f_path = os.path.join(base_dir,'HCP1200',str(subject_id))
+        command = ['datalad','get','-n',f_path]
+        run_command(command)
+        f_path = os.path.join(f_path,'MNINonLinear')
+        command = ['datalad','get','-n',f_path]
+        run_command(command)
+        f_path = os.path.join(f_path,'Results')
+        command = ['datalad','get','-n',f_path]
+        run_command(command)
+        for task in tasks:
+            task_path = os.path.join(f_path,task)
+            if os.path.isdir(task_path):
+                if 'tfMRI' in task and 'MOVIE' not in task:
+                    task_path = os.path.join(task_path,f"{task}_{tasks[task]}.feat")
+                    command = ['datalad','get',task_path]
+                    run_command(command)
+                else:
+                    task_path = os.path.join(task_path,f"{task}_{tasks[task]}.dtseries.nii")
+                    command = ['datalad','get',task_path]
+                    run_command(command)
+            else:
+                warnings.warn(f"{task_path} not found")
+                return_val = 2
+            
+    return return_val
+
+def main():
+    inputs = list(range(929))
+    with Pool(processes=64) as pool:
+        results = pool.map(run_parallel_datalad, inputs)
+    print(results)
+
+
+
+
+if __name__=='__main__':
+    main()
